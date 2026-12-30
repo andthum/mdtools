@@ -42,7 +42,7 @@ __title__ = "mdtools"
 #: Add your name, if you have contributed to MDTools (either to the core
 #: package, the scripts or the documentation).  Additionally, add your
 #: name in the authors list in AUTHORS.rst and CITATION.cff.
-__author__ = "Andreas Thum, Len Kimms"
+__author__ = "Andreas Thum, Junhao Chen, Len Kimms"
 # Remove possible duplicates and ensure alphabetical order.
 author_list = sorted(set(map(str.strip, __author__.split(","))), key=str.lower)
 if __author__ != ", ".join(author_list):
