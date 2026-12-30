@@ -29,6 +29,7 @@ Upcoming release
       Additionally, add your name to the author string in
       :data:`mdtools._metadata.__author__` and in the CITATION.cff file.
     * Andreas Thum
+    * Junhao Chen
 
 0.0.9.0
 

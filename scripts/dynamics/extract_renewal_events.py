@@ -335,21 +335,22 @@ def extract_renewal_events(  # noqa: C901
         debug=debug,
     )
     refix, selix = cms[0].nonzero()
-    refix_unique, selix = mdt.nph.group_by(
-        keys=refix.astype(np.uint32),
-        values=selix.astype(np.uint32),
-        assume_sorted=True,
-        return_keys=True,
-    )
-    refix_t0.extend(refix_unique)
-    refix2refix_t0[refix_unique] = np.arange(len(refix_t0))
-    selix_t0.extend(selix)
-    t0.extend(np.uint32(begin) for i in refix_t0)
-    trenew.extend(np.int32(-1) for i in refix_t0)
-    refpos_t0.extend(refpos[refix_unique])
-    selpos_t0.extend(selpos[six] for six in selix)
-    refdispl.extend(np.full(3, np.nan, dtype=np.float32) for i in refix_t0)
-    seldispl.extend(np.full(3, np.nan, dtype=np.float32) for i in refix_t0)
+    if len(refix) > 0:
+        refix_unique, selix = mdt.nph.group_by(
+            keys=refix.astype(np.uint32),
+            values=selix.astype(np.uint32),
+            assume_sorted=True,
+            return_keys=True,
+        )
+        refix_t0.extend(refix_unique)
+        refix2refix_t0[refix_unique] = np.arange(len(refix_t0))
+        selix_t0.extend(selix)
+        t0.extend(np.uint32(begin) for i in refix_t0)
+        trenew.extend(np.int32(-1) for i in refix_t0)
+        refpos_t0.extend(refpos[refix_unique])
+        selpos_t0.extend(selpos[six] for six in selix)
+        refdispl.extend(np.full(3, np.nan, dtype=np.float32) for i in refix_t0)
+        seldispl.extend(np.full(3, np.nan, dtype=np.float32) for i in refix_t0)
 
     if verbose:
         proc = psutil.Process()
@@ -451,9 +452,11 @@ def extract_renewal_events(  # noqa: C901
             contact_matrices.set_postfix_str(
                 "{:>7.2f}MiB".format(mdt.rti.mem_usage(proc)), refresh=False
             )
-    contact_matrices.close()
-    del refix, selix, refix_unique, refix2refix_t0, refpos, selpos
-    del cm, bound_now_and_before, attached, detached
+    if verbose:
+        contact_matrices.close()
+    del refix, selix, refix2refix_t0, refpos, selpos
+    if len(cms) > 1:
+        del cm, bound_now_and_before, attached, detached
 
     if len(selix_t0) != len(refix_t0):
         raise ValueError(
@@ -491,12 +494,38 @@ def extract_renewal_events(  # noqa: C901
             " of reference indices.  This should not have happened"
         )
 
+    if len(refix_t0) == 0:
+        warnings.warn(
+            "Could not detect any renewal event", RuntimeWarning, stacklevel=2
+        )
+        empty_return = (
+            np.empty(0, dtype=np.uint32),
+            np.empty(0, dtype=np.uint32),
+            np.empty(0, dtype=np.uint32),
+            np.empty(0, dtype=np.uint32),
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.float32),
+        )
+        if coord_traj:
+            traj = -np.ones((cms[0].shape[0], len(cms)), dtype=np.int32)
+            return empty_return + (traj,)
+        else:
+            return empty_return
+
     refix_t0 = np.asarray(refix_t0, dtype=np.uint32)
-    selix_t0 = np.asarray(selix_t0, dtype=object)
+    selix_t0_arr = np.empty(len(selix_t0), dtype=object)
+    selix_t0_arr[:] = selix_t0
+    selix_t0 = selix_t0_arr
+    del selix_t0_arr
     t0 = np.asarray(t0, dtype=np.uint32)
     trenew = np.asarray(trenew, dtype=np.int32)
     refpos_t0 = np.row_stack(refpos_t0)
-    selpos_t0 = np.asarray(selpos_t0, dtype=object)
+    selpos_t0_arr = np.empty(len(selpos_t0), dtype=object)
+    selpos_t0_arr[:] = selpos_t0
+    selpos_t0 = selpos_t0_arr
+    del selpos_t0_arr
     refdispl = np.row_stack(refdispl)
     seldispl = np.row_stack(seldispl)
 
@@ -588,10 +617,20 @@ def extract_renewal_events(  # noqa: C901
         warnings.warn(
             "Could not detect any renewal event", RuntimeWarning, stacklevel=2
         )
+        empty_return = (
+            np.empty(0, dtype=np.uint32),
+            np.empty(0, dtype=np.uint32),
+            np.empty(0, dtype=np.uint32),
+            np.empty(0, dtype=np.uint32),
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.float32),
+            np.empty((0, 3), dtype=np.float32),
+        )
         if coord_traj:
-            return tuple([np.array([]) for i in range(8)] + [traj])
+            return empty_return + (traj,)
         else:
-            return tuple([np.array([]) for i in range(8)])
+            return empty_return
 
     refix_t0 = refix_t0[valid]
     selix_t0 = selix_t0[valid].astype(np.uint32)
@@ -917,8 +956,6 @@ if __name__ == "__main__":
     else:
         dtrj = data[-1]
         data = np.column_stack(data[:-1])
-    if len(data) == 0:
-        raise ValueError("Could not detect any renewal event")
     data[:, 2] *= timestep
     data[:, 2] += start_time
     data[:, 3] *= timestep
@@ -931,6 +968,39 @@ if __name__ == "__main__":
     if args.DTRJFILE is not None:
         mdt.fh.save_dtrj(args.DTRJFILE, dtrj)
         print("Created {}".format(args.DTRJFILE), flush=True)
+
+    if len(data) > 0:
+        ref_msd = np.sum(data[:, 10:13] ** 2, axis=1)
+        sel_msd = np.sum(data[:, 13:16] ** 2, axis=1)
+        ref_msd_mean = np.mean(ref_msd)
+        ref_msd_std = np.std(ref_msd)
+        sel_msd_mean = np.mean(sel_msd)
+        sel_msd_std = np.std(sel_msd)
+        col_means = [
+            np.mean(data[:, 3]),
+            np.mean(data[:, 10] ** 2),
+            np.mean(data[:, 11] ** 2),
+            np.mean(data[:, 12] ** 2),
+            np.mean(data[:, 13] ** 2),
+            np.mean(data[:, 14] ** 2),
+            np.mean(data[:, 15] ** 2),
+        ]
+        col_stds = [
+            np.std(data[:, 3]),
+            np.std(data[:, 10] ** 2),
+            np.std(data[:, 11] ** 2),
+            np.std(data[:, 12] ** 2),
+            np.std(data[:, 13] ** 2),
+            np.std(data[:, 14] ** 2),
+            np.std(data[:, 15] ** 2),
+        ]
+    else:
+        ref_msd_mean = np.nan
+        ref_msd_std = np.nan
+        sel_msd_mean = np.nan
+        sel_msd_std = np.nan
+        col_means = [np.nan] * 7
+        col_stds = [np.nan] * 7
 
     header = (
         "Trajectory of renewal events.  A renewal event occurs when the\n"
@@ -952,10 +1022,10 @@ if __name__ == "__main__":
             len(data),
             n_ref_compounds - len(np.unique(data[:, 0])),
             n_sel_compounds - len(np.unique(data[:, 1])),
-            np.mean(np.sum(data[:, 10:13] ** 2, axis=1)),
-            np.std(np.sum(data[:, 10:13] ** 2, axis=1)),
-            np.mean(np.sum(data[:, 13:16] ** 2, axis=1)),
-            np.std(np.sum(data[:, 13:16] ** 2, axis=1)),
+            ref_msd_mean,
+            ref_msd_std,
+            sel_msd_mean,
+            sel_msd_std,
         )
     )
     header += (
@@ -1006,20 +1076,8 @@ if __name__ == "__main__":
             "MSD x^2 (A^2)",
             "MSD y^2 (A^2)",
             "MSD z^2 (A^2)",
-            np.mean(data[:, 3]),
-            np.mean(data[:, 10] ** 2),
-            np.mean(data[:, 11] ** 2),
-            np.mean(data[:, 12] ** 2),
-            np.mean(data[:, 13] ** 2),
-            np.mean(data[:, 14] ** 2),
-            np.mean(data[:, 15] ** 2),
-            np.std(data[:, 3]),
-            np.std(data[:, 10] ** 2),
-            np.std(data[:, 11] ** 2),
-            np.std(data[:, 12] ** 2),
-            np.std(data[:, 13] ** 2),
-            np.std(data[:, 14] ** 2),
-            np.std(data[:, 15] ** 2),
+            *col_means,
+            *col_stds,
             "ref_ix",
             "sel_ix",
             "t0",
